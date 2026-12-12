@@ -124,7 +124,12 @@ export const createSchemas = <
   zodRegistry.add(object(entries), {
     id: 'zodOpenApiCreateSchema',
   });
+  const roots = new Set<string>();
   for (const [id, { zodType }] of ctx.registry.components.schemas.manual) {
+    const unusedIO = globalRegistry.get(zodType)?.unusedIO;
+    if (!unusedIO || unusedIO === ctx.io) {
+      roots.add(id);
+    }
     zodRegistry.add(zodType, { id });
   }
 
@@ -186,6 +191,34 @@ export const createSchemas = <
     [defsName]: components,
   } as core.ZodStandardJSONSchemaPayload<unknown>;
 
+  const sharedComponentReference =
+    /"#ZOD_OPENAPI\/__shared#\/(?:\$defs|definitions)\/([^"]+)"/g;
+  // Keep both Zod passes for duplicate ID validation. In the non-selected
+  // pass, retain a manual schema and its dependencies only if referenced.
+  if (roots.size < ctx.registry.components.schemas.manual.size) {
+    roots.add('zodOpenApiCreateSchema');
+    for (const id of roots) {
+      const schema = jsonSchema.schemas[id] ?? components[id];
+      if (schema) {
+        for (const match of JSON.stringify(schema).matchAll(
+          sharedComponentReference,
+        )) {
+          roots.add(match[1] as string);
+        }
+      }
+    }
+    for (const id of Object.keys(components)) {
+      if (!roots.has(id)) {
+        delete components[id];
+      }
+    }
+    for (const [id] of ctx.registry.components.schemas.manual) {
+      if (!roots.has(id)) {
+        delete jsonSchema.schemas[id];
+      }
+    }
+  }
+
   const dynamicComponents = new Map<string, string>();
   for (const [key, value] of Object.entries(components)) {
     deleteInvalidJsonSchemaFields(value);
@@ -210,7 +243,7 @@ export const createSchemas = <
   const manualUsed: Record<string, true> = {};
   const parsedJsonSchema = JSON.parse(
     JSON.stringify(jsonSchema).replace(
-      /"#ZOD_OPENAPI\/__shared#\/(?:\$defs|definitions)\/([^"]+)"/g,
+      sharedComponentReference,
       (_, match: string) => {
         const dynamic = dynamicComponents.get(match);
         if (dynamic) {

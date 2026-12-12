@@ -517,6 +517,112 @@ describe('createDocument', () => {
 `);
   });
 
+  it('keeps the manual Zod schema when a raw schema shares its id', () => {
+    const document = createDocument({
+      info: { title: 'My API', version: '1' },
+      openapi: '3.1.0',
+      components: {
+        schemas: {
+          Alias: z.string().meta({ id: 'Taken' }),
+          Taken: { type: 'boolean' },
+        },
+      },
+    });
+
+    expect(document.components?.schemas?.Taken).toEqual({ type: 'string' });
+  });
+
+  it('still detects duplicate ids across manual schemas with different unusedIO', () => {
+    const first = z.string().meta({ id: 'Same' });
+    const second = z.number().meta({ id: 'Same' });
+
+    expect(() =>
+      createDocument({
+        info: { title: 'My API', version: '1' },
+        openapi: '3.1.0',
+        components: {
+          schemas: {
+            Input: z.object({ first }).meta({ id: 'Input', unusedIO: 'input' }),
+            Output: z
+              .object({ second })
+              .meta({ id: 'Output', unusedIO: 'output' }),
+          },
+        },
+      }),
+    ).toThrow('Duplicate schema id "Same"');
+  });
+
+  it.each([
+    { unusedIO: 'input', id: 'Union' },
+    { unusedIO: 'output', id: 'Union' },
+    { unusedIO: 'input', id: undefined },
+  ] as const)(
+    'only emits the nested $unusedIO schema for an unused union with id $id',
+    ({ unusedIO, id }) => {
+      const obj = z.object({ field: z.string() }).meta({ id: 'Obj', unusedIO });
+      const union = z.union([obj]).meta({ ...(id && { id }), unusedIO });
+
+      const document = createDocument({
+        info: { title: 'My API', version: '1' },
+        openapi: '3.1.0',
+        components: { schemas: { Union: union } },
+      });
+
+      expect(document.components?.schemas).toEqual({
+        Obj: {
+          type: 'object',
+          properties: { field: { type: 'string' } },
+          required: ['field'],
+          ...(unusedIO === 'output' && { additionalProperties: false }),
+        },
+        Union: { anyOf: [{ $ref: '#/components/schemas/Obj' }] },
+      });
+    },
+  );
+
+  it.each([
+    { response: 'Obj', responseRef: 'ObjOutput', unionRef: 'Obj' },
+    { response: 'Union', responseRef: 'Union', unionRef: 'ObjOutput' },
+  ] as const)(
+    'keeps output references when a response uses $response',
+    ({ response, responseRef, unionRef }) => {
+      const Obj = z
+        .object({ field: z.string() })
+        .meta({ id: 'Obj', unusedIO: 'input' });
+      const Union = z.union([Obj]).meta({ id: 'Union', unusedIO: 'input' });
+
+      const document = createDocument({
+        info: { title: 'My API', version: '1' },
+        openapi: '3.1.0',
+        components: {
+          schemas: { Union },
+          responses: {
+            OK: {
+              description: 'OK',
+              content: {
+                'application/json': { schema: { Obj, Union }[response] },
+              },
+            },
+          },
+        },
+      });
+
+      expect(document.components?.schemas?.Union).toEqual({
+        anyOf: [{ $ref: `#/components/schemas/${unionRef}` }],
+      });
+      expect(document.components?.responses?.OK).toMatchObject({
+        content: {
+          'application/json': {
+            schema: { $ref: `#/components/schemas/${responseRef}` },
+          },
+        },
+      });
+      expect(document.components?.schemas?.ObjOutput).toMatchObject({
+        additionalProperties: false,
+      });
+    },
+  );
+
   it('should work allow manual ids', () => {
     const response: ZodOpenApiResponseObject = {
       description: '200 OK',

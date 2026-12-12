@@ -1000,7 +1000,7 @@ const createIOSchemas = (ctx: {
 
 const createManualSchemas = (registry: ComponentRegistry) => {
   for (const [key, value] of registry.components.schemas.manual) {
-    if (!value.input.used) {
+    if (!value.input.used && !value.output.used) {
       const io = globalRegistry.get(value.zodType)?.unusedIO ?? 'output';
       const schema = value[io].schemaObject;
       registry.components.schemas.ids.set(key, schema);
