@@ -8,6 +8,26 @@ import { unwrapZodObject } from './object.js';
 
 import type { oas32 } from '@zod-openapi/openapi3-ts';
 
+export const registerParameterSchemas = (
+  parameter: oas32.BaseParameterObject | oas32.ReferenceObject,
+  registry: ComponentRegistry,
+) => {
+  const schemas = (registry.components.schemas.rawSchemas ??= new Set());
+  if ('schema' in parameter && parameter.schema) {
+    schemas.add(parameter.schema);
+  }
+  if ('content' in parameter && parameter.content) {
+    for (const media of Object.values(parameter.content)) {
+      if ('schema' in media && media.schema) {
+        schemas.add(media.schema);
+      }
+      if ('itemSchema' in media && media.itemSchema) {
+        schemas.add(media.itemSchema);
+      }
+    }
+  }
+};
+
 export const createManualParameters = (
   parameters:
     | Array<$ZodType | oas32.ParameterObject | oas32.ReferenceObject>
@@ -32,6 +52,7 @@ export const createManualParameters = (
       parameterObjects.push(paramObject);
       continue;
     }
+    registerParameterSchemas(parameter as oas32.ParameterObject, registry);
     parameterObjects.push(parameter as oas32.ParameterObject);
   }
 

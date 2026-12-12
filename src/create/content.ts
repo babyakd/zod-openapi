@@ -42,6 +42,7 @@ export const createMediaTypeObject = (
   } else if (schema) {
     // If schema is not a Zod type, it might be an OpenAPI schema object
     // or a custom object. We assume it's already in the correct format.
+    (ctx.registry.components.schemas.rawSchemas ??= new Set()).add(schema);
     mediaTypeObject.schema = schema;
   }
 
@@ -56,6 +57,7 @@ export const createMediaTypeObject = (
     );
     mediaTypeObject.itemSchema = itemSchemaObject;
   } else if (itemSchema) {
+    (ctx.registry.components.schemas.rawSchemas ??= new Set()).add(itemSchema);
     mediaTypeObject.itemSchema = itemSchema;
   }
 

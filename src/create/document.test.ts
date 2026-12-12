@@ -623,6 +623,97 @@ describe('createDocument', () => {
     },
   );
 
+  it('keeps output schemas referenced by paths and component responses', () => {
+    const Obj = z.object({ field: z.string() }).meta({ id: 'Obj' });
+    const Named = z
+      .object({ id: z.number() })
+      .meta({ id: 'Named', outputId: 'View', unusedIO: 'input' });
+    const Union = z.union([Obj, Named]).meta({ unusedIO: 'input' });
+    const response = (id: string) => ({
+      description: 'OK',
+      content: {
+        'application/json': { schema: { $ref: `#/components/schemas/${id}` } },
+      },
+    });
+    const document = createDocument({
+      info: { title: 'My API', version: '1' },
+      openapi: '3.1.0',
+      components: {
+        schemas: { Union, Named },
+        responses: { OK: response('View') },
+      },
+      paths: { '/': { get: { responses: { 200: response('ObjOutput') } } } },
+    });
+
+    const schemas = document.components?.schemas;
+    expect(schemas?.ObjOutput).toMatchObject({ additionalProperties: false });
+    expect(schemas?.View).toMatchObject({ additionalProperties: false });
+    expect(schemas?.Obj).not.toHaveProperty('additionalProperties');
+  });
+
+  it('follows nested schema references but ignores examples and existing IDs', () => {
+    const Obj = z.object({ field: z.string() }).meta({ id: 'Obj' });
+    const Other = Obj.meta({ id: 'Other' });
+    const Taken = Obj.meta({ id: 'Taken' });
+    const Union = z.union([Obj, Other, Taken]).meta({ unusedIO: 'input' });
+    const document = createDocument(
+      {
+        info: { title: 'My API', version: '1' },
+        openapi: '3.1.0',
+        components: {
+          schemas: {
+            Union,
+            TakenView: z.string(),
+            Alias: { $ref: '#/components/schemas/TakenView' },
+            List: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/ObjView' },
+              example: [{ $ref: '#/components/schemas/OtherView' }],
+            },
+          },
+        },
+      },
+      { outputIdSuffix: 'View' },
+    );
+
+    const schemas = document.components?.schemas;
+    expect(schemas?.ObjView).toMatchObject({ additionalProperties: false });
+    expect(schemas?.TakenView).toEqual({ type: 'string' });
+    expect(schemas).not.toHaveProperty('OtherView');
+  });
+
+  it('keeps schemas referenced by raw headers and parameters', () => {
+    const Obj = z.object({ field: z.string() }).meta({ id: 'Obj' });
+    const Other = Obj.meta({ id: 'Other' });
+    const Union = z.union([Obj, Other]).meta({ unusedIO: 'input' });
+    const document = createDocument({
+      info: { title: 'My API', version: '1' },
+      openapi: '3.1.0',
+      components: {
+        schemas: { Union },
+        headers: { X: { schema: { $ref: '#/components/schemas/ObjOutput' } } },
+      },
+      paths: {
+        '/': {
+          parameters: [
+            {
+              name: 'filter',
+              in: 'query',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/OtherOutput' },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(document.components?.schemas).toHaveProperty('ObjOutput');
+    expect(document.components?.schemas).toHaveProperty('OtherOutput');
+  });
+
   it('should work allow manual ids', () => {
     const response: ZodOpenApiResponseObject = {
       description: '200 OK',

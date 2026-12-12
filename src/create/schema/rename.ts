@@ -7,6 +7,12 @@ import type * as core from 'zod/v4/core';
 import type { ComponentRegistry } from '../components.js';
 import type { CreateDocumentOptions } from '../document.js';
 
+export const getOutputId = (
+  id: string,
+  outputIds: Map<string, string>,
+  opts: CreateDocumentOptions,
+) => outputIds.get(id) ?? `${id}${opts.outputIdSuffix ?? 'Output'}`;
+
 interface ComponentDependencies {
   pure?: boolean;
   dependencies: Set<string>;
@@ -65,8 +71,7 @@ export const renameComponents = (
     ) {
       continue;
     }
-    const newName =
-      outputIds.get(key) ?? `${key}${ctx.opts.outputIdSuffix ?? 'Output'}`;
+    const newName = getOutputId(key, outputIds, ctx.opts);
     componentsToRename.set(key, newName);
     components[newName] = components[key] as core.JSONSchema.JSONSchema;
     delete components[key];

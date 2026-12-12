@@ -20,7 +20,10 @@ import { createExamples } from './examples.js';
 import { createHeaders } from './headers.js';
 import { createLinks } from './links.js';
 import { isRequired } from './object.js';
-import { createManualParameters } from './parameters.js';
+import {
+  createManualParameters,
+  registerParameterSchemas,
+} from './parameters.js';
 import { createOperation } from './paths.js';
 import { createSchemas } from './schema/schema.js';
 import { isISpecificationExtension } from './specificationExtension.js';
@@ -37,6 +40,7 @@ export interface ComponentRegistry {
   components: {
     schemas: {
       dynamicSchemaCount: number;
+      rawSchemas?: Set<oas32.SchemaObject>;
       input: Map<
         string,
         {
@@ -799,6 +803,7 @@ const registerSchemas = (
       continue;
     }
 
+    (registry.components.schemas.rawSchemas ??= new Set()).add(schema);
     registry.components.schemas.ids.set(key, schema);
   }
 };
@@ -820,7 +825,7 @@ const registerParameters = (
       continue;
     }
 
-    // Raw OpenAPI Parameter we should just blindly insert into the components
+    registerParameterSchemas(schema as oas32.ParameterObject, registry);
     registry.components.parameters.ids.set(
       key,
       schema as oas32.ParameterObject,
@@ -841,6 +846,7 @@ const registerHeaders = (
       registry.addHeader(schema, path, { manualId: key });
       continue;
     }
+    registerParameterSchemas(schema as oas32.HeaderObject, registry);
     registry.components.headers.ids.set(key, schema as oas32.HeaderObject);
   }
 };

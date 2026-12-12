@@ -18,7 +18,7 @@ import type { OverrideParameters } from '../../zod.js';
 import { type ComponentRegistry, createRegistry } from '../components.js';
 
 import { override, validate } from './override.js';
-import { renameComponents } from './rename.js';
+import { getOutputId, renameComponents } from './rename.js';
 
 import type { oas32 } from '@zod-openapi/openapi3-ts';
 
@@ -96,6 +96,55 @@ const deleteInvalidJsonSchemaFields = (
   delete jsonSchema.$schema;
   delete jsonSchema.id;
   delete jsonSchema.$id;
+};
+
+// Only follow schema-valued keywords, never examples, defaults or extensions.
+// Iterating a Set visits shared and recursive schemas once.
+const getSchemaRefs = (schemas: Set<oas32.SchemaObject>) => {
+  const refs = new Set<string>();
+  const pending = new Set(schemas);
+  for (const schema of pending) {
+    if (typeof schema !== 'object') {
+      continue;
+    }
+    if (schema.$ref) {
+      refs.add(schema.$ref);
+    }
+    for (const child of [
+      schema.items,
+      schema.not,
+      schema.contains,
+      schema.additionalProperties,
+      schema.propertyNames,
+      schema.if,
+      schema.then,
+      schema.else,
+      schema.unevaluatedItems,
+      schema.unevaluatedProperties,
+      schema.contentSchema,
+    ]) {
+      if (child) {
+        pending.add(child);
+      }
+    }
+    for (const children of [
+      schema.properties,
+      schema.allOf,
+      schema.oneOf,
+      schema.anyOf,
+      schema.prefixItems,
+      schema.patternProperties,
+      schema.dependentSchemas,
+      schema.$defs,
+    ]) {
+      if (children) {
+        for (const child of Object.values(children)) {
+          pending.add(child);
+        }
+      }
+    }
+  }
+  return refs;
 };
 
 export const createSchemas = <
@@ -191,11 +240,30 @@ export const createSchemas = <
     [defsName]: components,
   } as core.ZodStandardJSONSchemaPayload<unknown>;
 
+  const manualUsed: Record<string, true> = {};
   const sharedComponentReference =
     /"#ZOD_OPENAPI\/__shared#\/(?:\$defs|definitions)\/([^"]+)"/g;
   // Keep both Zod passes for duplicate ID validation. In the non-selected
   // pass, retain a manual schema and its dependencies only if referenced.
   if (roots.size < ctx.registry.components.schemas.manual.size) {
+    // OpenAPI references bypass Zod. Keep the referenced component
+    // in both passes so it receives its output name during renaming.
+    const { rawSchemas, manual, ids } = ctx.registry.components.schemas;
+    if (rawSchemas?.size) {
+      const explicitRefs = getSchemaRefs(rawSchemas);
+      for (const id of [...Object.keys(components), ...manual.keys()]) {
+        const outputId = getOutputId(id, outputIds, ctx.opts);
+        if (
+          explicitRefs.has(refPath + outputId) &&
+          !manual.has(outputId) &&
+          !ids.has(outputId) &&
+          !Object.hasOwn(components, outputId)
+        ) {
+          roots.add(id);
+          manualUsed[id] = true;
+        }
+      }
+    }
     roots.add('zodOpenApiCreateSchema');
     for (const id of roots) {
       const schema = jsonSchema.schemas[id] ?? components[id];
@@ -240,7 +308,6 @@ export const createSchemas = <
     deleteInvalidJsonSchemaFields(manualComponent);
   }
 
-  const manualUsed: Record<string, true> = {};
   const parsedJsonSchema = JSON.parse(
     JSON.stringify(jsonSchema).replace(
       sharedComponentReference,

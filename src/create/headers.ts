@@ -3,6 +3,7 @@ import { isAnyZodType } from '../zod.js';
 import type { ComponentRegistry } from './components.js';
 import type { ZodOpenApiHeadersObject } from './document.js';
 import { unwrapZodObject } from './object.js';
+import { registerParameterSchemas } from './parameters.js';
 
 import type { oas32 } from '@zod-openapi/openapi3-ts';
 
@@ -26,5 +27,8 @@ export const createHeaders = (
     return headersObject;
   }
 
+  for (const header of Object.values(headers as oas32.HeadersObject)) {
+    registerParameterSchemas(header, registry);
+  }
   return headers as oas32.HeadersObject;
 };
