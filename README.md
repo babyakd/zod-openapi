@@ -53,6 +53,20 @@ z.string().meta({
 });
 ```
 
+To type-check `examples`, define the schema first so you can refer to its type when calling `.meta()`. Since `limit` has a default, it is optional in the request and required in the response.
+
+```typescript
+import * as z from 'zod/v4';
+
+const page = z.object({ limit: z.number().default(10) });
+const request = page.meta({
+  examples: [{}, { limit: 20 }] satisfies z.input<typeof page>[],
+});
+const response = page.meta({
+  examples: [{ limit: 10 }] satisfies z.output<typeof page>[],
+});
+```
+
 You can set additional metadata to the rendered schema in a few different ways. Zod's native `.meta()` method allows you to directly set OpenAPI properties to the schema. However, if you wanted to override any field that Zod generates, this may not work as expected. In this case, you can use the `override` option to customize the rendered OpenAPI schema.
 
 eg.
